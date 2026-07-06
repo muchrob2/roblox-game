@@ -1,4 +1,5 @@
--- ModuleScript. Parent this INSIDE the RoundManager script as a child named "MonsterAI".
+-- ModuleScript. Lives alongside RoundManager.server.lua in ServerScriptService.Server (Rojo
+-- syncs src/server flat, so this ends up as RoundManager's sibling, not its child).
 local PathfindingService = game:GetService("PathfindingService")
 local RunService = game:GetService("RunService")
 
