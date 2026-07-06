@@ -1,5 +1,6 @@
 -- Script. Place in ServerScriptService.
--- Requires a child ModuleScript named "MonsterAI" (see src/server/MonsterAI.lua).
+-- Requires the sibling ModuleScript "MonsterAI" (see src/server/MonsterAI.lua). Both files sync
+-- flat into ServerScriptService.Server via Rojo, so MonsterAI is a sibling, not a child, of this script.
 local Players = game:GetService("Players")
 local ServerStorage = game:GetService("ServerStorage")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7,9 +8,8 @@ local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
 local GameConfig = require(ReplicatedStorage:WaitForChild("GameConfig"))
-local MonsterConfigs = require(ReplicatedStorage:WaitForChild("MonsterConfigs"))
 local MapConfigs = require(ReplicatedStorage:WaitForChild("MapConfigs"))
-local MonsterAI = require(script:WaitForChild("MonsterAI"))
+local MonsterAI = require(script.Parent:WaitForChild("MonsterAI"))
 
 -- Remote bootstrap: creates ReplicatedStorage.Remotes if missing so no manual setup is needed.
 local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
@@ -94,6 +94,32 @@ local function getMonsterSpawn(mapModel)
 	return nil
 end
 
+-- Any Model directly under ServerStorage.Monsters that contains a ModuleScript named
+-- "MonsterDesign" is recognised as a playable monster -- the model's name doesn't matter,
+-- and there's no central list to keep in sync. The ModuleScript must return a table shaped
+-- like { Name = "Wraith", WalkSpeed = 18, CatchRange = 5, Mode = "AI" or "Player" }.
+local function collectMonsterDesigns()
+	local designs = {}
+	local monstersFolder = ServerStorage:FindFirstChild("Monsters")
+	if not monstersFolder then
+		return designs
+	end
+	for _, template in ipairs(monstersFolder:GetChildren()) do
+		if template:IsA("Model") then
+			local marker = template:FindFirstChild("MonsterDesign")
+			if marker and marker:IsA("ModuleScript") then
+				local ok, config = pcall(require, marker)
+				if ok and type(config) == "table" and config.Name then
+					table.insert(designs, { template = template, config = config })
+				else
+					warn("MonsterDesign in " .. template:GetFullName() .. " didn't return a valid config table")
+				end
+			end
+		end
+	end
+	return designs
+end
+
 local function teleportCharacterTo(character, cframe)
 	if character.PrimaryPart then
 		character:SetPrimaryPartCFrame(cframe + Vector3.new(0, 3, 0))
@@ -161,7 +187,6 @@ end
 
 local function runRound()
 	local mapConfig = MapConfigs[math.random(1, #MapConfigs)]
-	local monsterConfig = MonsterConfigs[math.random(1, #MonsterConfigs)]
 
 	local mapsFolder = ServerStorage:FindFirstChild("Maps")
 	local mapTemplate = mapsFolder and mapsFolder:FindFirstChild(mapConfig.ModelName)
@@ -170,6 +195,15 @@ local function runRound()
 		task.wait(3)
 		return
 	end
+
+	local monsterDesigns = collectMonsterDesigns()
+	if #monsterDesigns == 0 then
+		warn("No monster models found -- add a Model under ServerStorage.Monsters with a MonsterDesign ModuleScript inside it")
+		task.wait(3)
+		return
+	end
+	local monsterDesign = monsterDesigns[math.random(1, #monsterDesigns)]
+	local monsterConfig = monsterDesign.config
 
 	local mapClone = mapTemplate:Clone()
 	mapClone.Name = "CurrentMap"
@@ -203,20 +237,18 @@ local function runRound()
 		monsterPlayer = participants[math.random(1, #participants)]
 		survivors[monsterPlayer] = nil
 	else
-		local monstersFolder = ServerStorage:FindFirstChild("Monsters")
-		local monsterTemplate = monstersFolder and monstersFolder:FindFirstChild(monsterConfig.ModelName)
-		if monsterTemplate then
-			monsterNPC = monsterTemplate:Clone()
-			monsterNPC.Name = monsterConfig.Name
-			monsterNPC.Parent = Workspace
-			if monsterNPC.PrimaryPart and monsterSpawn then
-				monsterNPC:SetPrimaryPartCFrame(monsterSpawn.CFrame + Vector3.new(0, 3, 0))
-			end
-			local humanoid = monsterNPC:WaitForChild("Humanoid")
-			humanoid.WalkSpeed = monsterConfig.WalkSpeed
-		else
-			warn("Missing monster model in ServerStorage.Monsters: " .. monsterConfig.ModelName)
+		monsterNPC = monsterDesign.template:Clone()
+		monsterNPC.Name = monsterConfig.Name
+		monsterNPC.Parent = Workspace
+		local markerClone = monsterNPC:FindFirstChild("MonsterDesign")
+		if markerClone then
+			markerClone:Destroy()
 		end
+		if monsterNPC.PrimaryPart and monsterSpawn then
+			monsterNPC:SetPrimaryPartCFrame(monsterSpawn.CFrame + Vector3.new(0, 3, 0))
+		end
+		local humanoid = monsterNPC:WaitForChild("Humanoid")
+		humanoid.WalkSpeed = monsterConfig.WalkSpeed
 	end
 
 	-- Teleport survivors (and the monster player, if any) to spawn points.
