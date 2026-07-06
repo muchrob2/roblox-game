@@ -1,7 +1,7 @@
 return {
 	LobbyTime = 15,
 	RoundTime = 120,
-	MinPlayersToStart = 2,
+	MinPlayersToStart = 1,
 
 	-- "AI" = server-controlled monster NPC, "Player" = a random player becomes the monster
 	MonsterMode = "AI",
